@@ -1,0 +1,12 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.flake8",
+    "ms-azuretools.vscode-docker",
+    "ms-mssql.mssql",
+    "github.vscode-github-actions",
+    "github.vscode-pull-request-github",
+    "jebbs.plantuml",
+    "1c-syntax.language-1c-bsl"
+  ]
+}
