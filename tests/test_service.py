@@ -1,0 +1,133 @@
+"""Сервис на хранилище в памяти: множественные операции, повторы, границы суток, гонка."""
+import threading
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from app import service
+from app.domain import APPROVED, DECLINED
+from app.repository import InMemoryRepository
+from tests.conftest import CLIENT, NOW, RULES, SMALL, TZ, raw_tx
+
+
+def run(repo, raw, now=NOW):
+    return service.process(raw, repo, tz=TZ, now=now)
+
+
+def test_series_reaches_daily_limit_exactly(repo):
+    # CL-002: на операцию 15 000, в день 40 000. 15 000 + 15 000 + 10 000 = ровно 40 000
+    amounts = ["15000.00", "15000.00", "10000.00", "0.01"]
+    statuses = []
+    for i, a in enumerate(amounts):
+        ts = NOW - timedelta(hours=3) + timedelta(minutes=10 * i)
+        statuses.append(run(repo, raw_tx(i, client="CL-002", amount=a, ts=ts, merchant=f"М{i}")).decision.status)
+    assert statuses == [APPROVED, APPROVED, APPROVED, DECLINED]
+
+
+def test_declined_operation_does_not_use_limit(repo):
+    run(repo, raw_tx(1, client="CL-002", amount="15000.00", ts=NOW - timedelta(hours=2)))
+    run(repo, raw_tx(2, client="CL-002", amount="15000.01", ts=NOW - timedelta(hours=1)))   # больше лимита операции
+    third = run(repo, raw_tx(3, client="CL-002", amount="15000.00", merchant="М3"))
+    assert third.decision.status == APPROVED
+    assert repo.spent("CL-002", NOW - timedelta(days=1), NOW + timedelta(seconds=1)) == Decimal("30000.00")
+
+
+def test_new_local_day_resets_daily_limit(repo):
+    late = datetime(2026, 11, 24, 23, 50, tzinfo=TZ)
+    for i in range(3):
+        run(repo, raw_tx(i, client="CL-002", amount="13333.33", ts=late + timedelta(minutes=2 * i), merchant=f"М{i}"),
+            now=NOW)
+    same_day = run(repo, raw_tx(10, client="CL-002", amount="1.00", ts=late + timedelta(minutes=9)))
+    next_day = run(repo, raw_tx(11, client="CL-002", amount="1.00", ts=datetime(2026, 11, 25, 0, 0, tzinfo=TZ)))
+    assert same_day.decision.status == DECLINED      # 39 999,99 + 1,00 > 40 000
+    assert next_day.decision.status == APPROVED      # 00:00 - уже новые сутки
+
+
+def test_repeated_request_returns_same_decision(repo):
+    first = run(repo, raw_tx(1))
+    again = run(repo, raw_tx(1))
+    assert again.duplicate_request and again.txn_id == first.txn_id
+    assert len(repo.txns) == 1
+
+
+def test_invalid_data_goes_to_rejected(repo):
+    result = run(repo, raw_tx(1, amount="100.005"))
+    assert result.errors == ("в сумме больше двух знаков после запятой",)
+    assert repo.rejected[0][0] == "api" and "100.005" in repo.rejected[0][1]
+    assert repo.txns == []
+
+
+def test_unknown_client_goes_to_rejected(repo):
+    result = run(repo, raw_tx(1, client="CL-777"))
+    assert result.errors == ("клиент CL-777 не найден в справочнике",)
+    assert len(repo.rejected) == 1
+
+
+def test_velocity_series(repo):
+    results = [run(repo, raw_tx(i, amount=f"{100 + i}.00", merchant=f"М{i}", ts=NOW + timedelta(seconds=10 * i)),
+                   now=NOW + timedelta(minutes=1)).decision.status for i in range(5)]
+    assert results == [APPROVED, APPROVED, APPROVED, DECLINED, DECLINED]
+
+
+def test_duplicate_after_approval(repo):
+    a = run(repo, raw_tx(1, amount="2500.00"))
+    b = run(repo, raw_tx(2, amount="2500.00", ts=NOW + timedelta(seconds=30)), now=NOW + timedelta(minutes=1))
+    assert a.decision.status == APPROVED
+    assert [h.rule_code for h in b.decision.hits] == ["R07"]
+
+
+def test_concurrent_operations_never_exceed_daily_limit():
+    """20 потоков одновременно списывают по 3 000 при дневном лимите 40 000: одобрено ровно 13."""
+    repo = InMemoryRepository([SMALL], [r for r in RULES if r.code != "R08"])   # без ограничения частоты
+    barrier = threading.Barrier(20)
+    results = []
+
+    def worker(i):
+        barrier.wait()
+        results.append(run(repo, raw_tx(i, client="CL-002", amount="3000.00", merchant=f"М{i}",
+                                        ts=NOW - timedelta(seconds=i))).decision.status)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count(APPROVED) == 13
+    assert repo.spent("CL-002", NOW - timedelta(days=1), NOW + timedelta(days=1)) == Decimal("39000.00")
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(st.decimals(min_value=Decimal("0.01"), max_value=Decimal("60000"), places=2), min_size=1, max_size=40))
+def test_property_approved_sum_never_exceeds_limits(amounts):
+    """Для любой последовательности сумм одобренное за сутки не больше дневного лимита,
+    а каждая одобренная операция не больше лимита на операцию."""
+    repo = InMemoryRepository([CLIENT], [r for r in RULES if r.code not in ("R07", "R08")])
+    for i, a in enumerate(amounts):
+        run(repo, raw_tx(i, amount=str(a), ts=NOW - timedelta(minutes=i)))
+    approved = [tx.amount for _, tx, d in repo.txns if d.status == APPROVED]
+    assert sum(approved, Decimal("0")) <= CLIENT.daily_limit
+    assert all(a <= CLIENT.per_tx_limit for a in approved)
+
+
+def test_import_clients_adds_updates_and_rejects(repo):
+    rows = [
+        (2, {"Код": "CL-001", "Наименование": "ООО «Балтийский берег»", "ЛимитОперации": "60000.00",
+             "ДневнойЛимит": "150000.00", "МесячныйЛимит": "1500000.00", "Заблокирован": "Нет"}),
+        (3, {"Код": "CL-050", "Наименование": "ООО «Новый»", "ЛимитОперации": "1000.00", "ДневнойЛимит": "2000.00",
+             "МесячныйЛимит": "20000.00", "Заблокирован": "Нет"}),
+        (4, {"Код": "CL-050", "Наименование": "Дубль", "ЛимитОперации": "1.00", "ДневнойЛимит": "2.00",
+             "МесячныйЛимит": "3.00", "Заблокирован": "Нет"}),
+        (5, {"Код": "CL-051", "Наименование": "Ошибка", "ЛимитОперации": "5000.00", "ДневнойЛимит": "1000.00",
+             "МесячныйЛимит": "20000.00", "Заблокирован": "Нет"}),
+    ]
+    added, updated, rejected = service.import_clients(rows, repo)
+    assert (added, updated) == (1, 1)
+    assert rejected == [(4, "код CL-050 повторяется в файле"), (5, "лимит операции больше дневного")]
+    assert repo.clients["CL-001"].per_tx_limit == Decimal("60000.00")
+    assert service.import_clients(rows[:2], repo)[:2] == (0, 2)    # повторная загрузка не создаёт дублей
+
+
+def test_time_now_is_utc_aware():
+    assert NOW.tzinfo is timezone.utc
