@@ -1,0 +1,57 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64          # образ есть только для x86-64; на Apple Silicon работает через эмуляцию
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD в файле .env}
+    ports:
+      - "${DB_PORT_HOST:-1433}:1433"     # чтобы подключаться из VS Code (расширение SQL Server)
+    volumes:
+      - mssql-data:/var/opt/mssql
+      - ./backup:/var/opt/mssql/backup  # резервные копии видны на компьютере
+    healthcheck:
+      # порт открыт - сервер принимает соединения (sqlcmd в новых образах нет)
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/1433'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # одноразовый сервис: применяет db/init.sql и завершается
+  init:
+    build: .
+    environment: &db-env
+      DB_HOST: db                # имя сервиса = имя хоста внутри сети compose
+      DB_PORT: "1433"
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: limits
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "app.main", "init"]
+
+  app:
+    build: .
+    environment: *db-env
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    ports:
+      - "${WEB_PORT:-8090}:8000"
+    volumes:
+      - ./exchange:/srv/exchange   # папка обмена с 1С видна и на компьютере
+    restart: unless-stopped
+
+  test:
+    build: .
+    profiles: ["test"]
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "pytest", "-q"]
+
+volumes:
+  mssql-data:
