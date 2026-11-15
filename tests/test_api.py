@@ -1,0 +1,63 @@
+"""HTTP API на хранилище в памяти - без базы и без сети."""
+from fastapi.testclient import TestClient
+
+from app.api import create_app
+from tests.conftest import NOW, raw_tx
+
+
+def client_for(repo):
+    return TestClient(create_app(lambda: repo, now=lambda: NOW))
+
+
+def test_health(repo):
+    assert client_for(repo).get("/api/health").json() == {"status": "ok"}
+
+
+def test_approved(repo):
+    r = client_for(repo).post("/api/transactions", json=raw_tx(1, amount="1500.00"))
+    assert r.status_code == 201
+    assert r.json() == {"transaction_id": 1, "status": "APPROVED", "reasons": [], "repeated_request": False}
+
+
+def test_declined_with_reasons(repo):
+    r = client_for(repo).post("/api/transactions", json=raw_tx(1, amount="50000.01", mcc="7995"))
+    assert r.status_code == 201
+    body = r.json()
+    assert body["status"] == "DECLINED"
+    assert [x["rule"] for x in body["reasons"]] == ["R03", "R06"]
+
+
+def test_invalid_data_is_422(repo):
+    r = client_for(repo).post("/api/transactions", json=raw_tx(1, amount="abc", currency="рубли"))
+    assert r.status_code == 422
+    assert r.json()["detail"] == ["сумма «abc» не является числом", "валюта: три латинские буквы (RUB)"]
+
+
+def test_repeated_request_is_200_with_same_id(repo):
+    c = client_for(repo)
+    first = c.post("/api/transactions", json=raw_tx(5))
+    again = c.post("/api/transactions", json=raw_tx(5))
+    assert (first.status_code, again.status_code) == (201, 200)
+    assert again.json()["transaction_id"] == first.json()["transaction_id"] and again.json()["repeated_request"]
+
+
+def test_limits_endpoint(repo):
+    c = client_for(repo)
+    c.post("/api/transactions", json=raw_tx(1, client="CL-002", amount="15000.00"))
+    body = c.get("/api/clients/cl-002/limits").json()
+    assert body["daily_limit"] == "40000.00" and body["spent_today"] == "15000.00"
+    assert body["available_today"] == "25000.00"
+    assert c.get("/api/clients/CL-404/limits").status_code == 404
+
+
+def test_switch_rule_off_changes_decision(repo):
+    c = client_for(repo)
+    assert c.patch("/api/rules/R06", json={"enabled": False}).json() == {"code": "R06", "enabled": False}
+    r = c.post("/api/transactions", json=raw_tx(1, mcc="7995"))
+    assert r.json()["status"] == "APPROVED"
+    assert c.patch("/api/rules/R99", json={"enabled": False}).status_code == 404
+
+
+def test_rules_are_listed_by_priority(repo):
+    codes = [x["code"] for x in client_for(repo).get("/api/rules").json()]
+    assert codes == [f"R{i:02d}" for i in range(1, 11)]
