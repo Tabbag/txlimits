@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Ошибки данных{% endblock %}
+{% block content %}
+<h1>Данные, не прошедшие проверку</h1>
+<p class="muted">Записи с ошибками формата и неизвестными клиентами не доходят до движка правил и хранятся здесь с причиной.</p>
+<table>
+  <tr><th>№</th><th>Получено (UTC)</th><th>Источник</th><th>Причина</th><th>Исходные данные</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.id }}</td><td>{{ r.received_at.strftime('%d.%m %H:%M:%S') }}</td><td>{{ r.source }}</td><td class="err">{{ r.reason }}</td><td class="reason"><code>{{ r.raw[:140] }}</code></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Ошибок нет</td></tr>{% endfor %}
+</table>
+{% endblock %}

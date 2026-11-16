@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Сводка{% endblock %}
+{% block content %}
+<h1>Сводка</h1>
+<div class="grid">
+  {% for st, title in [('APPROVED','Одобрено'),('DECLINED','Отклонено'),('REVIEW','На проверке')] %}
+  {% set t = totals.get(st) %}
+  <div class="card kpi"><div class="l">{{ title }}</div><div class="v">{{ t.n if t else 0 }}</div>
+    <div class="s">на {{ (t.amount if t else 0)|money }} ₽</div></div>
+  {% endfor %}
+  <div class="card kpi"><div class="l">Клиентов</div><div class="v">{{ clients|length }}</div>
+    <div class="s">заблокировано: {{ clients|selectattr('blocked')|list|length }}</div></div>
+</div>
+<div class="two">
+  <div class="card">
+    <h2>Операции за 24 часа по часам (UTC)</h2>
+    <div class="hours">
+      {% for h in hours %}
+      {% set k = 120 / max_hour %}
+      <div title="{{ h.hour_utc.strftime('%H:00') }}">
+        <span>{{ h.hour_utc.strftime('%H') }}</span>
+        <b class="a" style="height: {{ (h.approved * k)|round|int }}px"></b>
+        <b class="r" style="height: {{ (h.review * k)|round|int }}px"></b>
+        <b class="d" style="height: {{ (h.declined * k)|round|int }}px"></b>
+      </div>
+      {% else %}<p class="muted">Операций за сутки нет.</p>{% endfor %}
+    </div>
+    <div class="legend"><span><i style="background:#64b98a"></i>одобрено</span><span><i style="background:#e6b85c"></i>на проверке</span><span><i style="background:#e07a6f"></i>отклонено</span></div>
+  </div>
+  <div class="card">
+    <h2>Сработавшие правила за 7 дней</h2>
+    <table>
+      <tr><th>Правило</th><th class="num">Срабатываний</th></tr>
+      {% for r in reasons %}<tr><td><code>{{ r.code }}</code> {{ r.title }}</td><td class="num">{{ r.hits }}</td></tr>
+      {% else %}<tr><td colspan="2" class="muted">Нет данных</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

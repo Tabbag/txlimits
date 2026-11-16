@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Проверить операцию{% endblock %}
+{% block content %}
+<h1>Проверить операцию</h1>
+<form method="post" class="card">
+  <div class="form">
+    <div><label>Идентификатор операции</label><input name="external_id" value="{{ form.external_id }}"></div>
+    <div><label>Клиент</label><select name="client_code">{% for c in codes %}<option {{ 'selected' if c == form.client_code }}>{{ c }}</option>{% endfor %}</select></div>
+    <div><label>Сумма</label><input name="amount" value="{{ form.amount }}"></div>
+    <div><label>Валюта</label><input name="currency" value="{{ form.currency }}"></div>
+    <div class="wide"><label>Получатель</label><input name="merchant" value="{{ form.merchant }}" style="width:100%"></div>
+    <div><label>MCC</label><input name="mcc" value="{{ form.mcc }}"></div>
+    <div><label>Страна</label><input name="country" value="{{ form.country }}"></div>
+    <div class="wide"><label>Время операции (ISO 8601)</label><input name="ts" value="{{ form.ts }}" style="width:100%"></div>
+  </div>
+  <p><button>Отправить на проверку</button></p>
+</form>
+{% if result %}
+<div class="card result">
+  {% if result.errors %}
+    <h2>Данные не приняты</h2>
+    <ul class="err">{% for e in result.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    <p class="muted">Запись сохранена в «Ошибки данных» с причиной.</p>
+  {% else %}
+    <h2>Решение по операции №{{ result.txn_id }} <span class="badge {{ result.decision.status }}">{{ result.decision.status|status_ru }}</span></h2>
+    {% if result.duplicate_request %}<p class="muted">Операция с этим идентификатором уже проверялась - показано прежнее решение.</p>{% endif %}
+    {% if result.decision.hits %}
+    <table><tr><th>Правило</th><th>Действие</th><th>Причина</th></tr>
+      {% for h in result.decision.hits %}<tr><td><code>{{ h.rule_code }}</code></td><td><span class="badge {{ h.action }}">{{ h.action }}</span></td><td>{{ h.message }}</td></tr>{% endfor %}
+    </table>
+    {% else %}<p>Ни одно правило не сработало.</p>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
