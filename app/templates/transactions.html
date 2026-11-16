@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Операции{% endblock %}
+{% block content %}
+<h1>Операции</h1>
+<form class="filters" method="get">
+  <div><label>Статус</label><select name="status">
+    <option value="">все</option>
+    {% for s in ['APPROVED','DECLINED','REVIEW'] %}<option value="{{ s }}" {{ 'selected' if s == status }}>{{ s|status_ru }}</option>{% endfor %}
+  </select></div>
+  <div><label>Клиент</label><select name="client"><option value="">все</option>
+    {% for c in codes %}<option {{ 'selected' if c == client }}>{{ c }}</option>{% endfor %}</select></div>
+  <button>Показать</button>
+</form>
+<table>
+  <tr><th>Время (Калининград)</th><th>Операция</th><th>Клиент</th><th class="num">Сумма</th><th>Получатель</th><th>Решение</th><th>Причины</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.ts_utc|local }}</td><td><code>{{ r.external_id }}</code></td><td>{{ r.client }}</td>
+    <td class="num">{{ r.amount|money }} {{ r.currency }}</td><td>{{ r.merchant }} <span class="muted">MCC {{ r.mcc }}, {{ r.country }}</span></td>
+    <td><span class="badge {{ r.status }}">{{ r.status|status_ru }}</span></td><td class="reason">{{ r.reasons or '' }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Операций нет</td></tr>{% endfor %}
+</table>
+{% endblock %}

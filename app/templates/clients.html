@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Клиенты и лимиты{% endblock %}
+{% block content %}
+<h1>Клиенты и лимиты на сегодня</h1>
+<p class="muted">Справочник клиентов и лимиты ведутся в 1С и загружаются командой <code>import1c</code>.</p>
+<table>
+  <tr><th>Код</th><th>Клиент</th><th class="num">На операцию</th><th class="num">Дневной</th><th class="num">Одобрено сегодня</th><th>Использовано</th><th class="num">Доступно</th><th class="num">Месячный</th><th class="num">Операций</th></tr>
+  {% for r in rows %}
+  <tr><td><code>{{ r.code }}</code></td><td>{{ r.name }} {% if r.blocked %}<span class="badge DECLINED">заблокирован</span>{% endif %}</td>
+    <td class="num">{{ r.per_tx_limit|money }}</td><td class="num">{{ r.daily_limit|money }}</td><td class="num">{{ r.approved_amount|money }}</td>
+    <td><div class="bar"><i class="{{ 'hi' if r.used_pct >= 80 }}" style="width: {{ [r.used_pct, 100]|min }}%"></i></div> <span class="muted">{{ r.used_pct }}%</span></td>
+    <td class="num">{{ r.rest_day|money }}</td><td class="num">{{ r.monthly_limit|money }}</td>
+    <td class="num">{{ r.total }} <span class="muted">({{ r.approved }}/{{ r.declined }}/{{ r.review }})</span></td></tr>
+  {% endfor %}
+</table>
+<p class="muted">В скобках: одобрено / отклонено / на проверке.</p>
+{% endblock %}

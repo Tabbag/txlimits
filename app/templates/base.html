@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Контроль лимитов{% endblock %} · Лимит-контроль</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Лимит-контроль <span>валидация операций и лимиты клиентов</span></div>
+  <nav>
+    <a href="/" class="{{ 'on' if active == 'index' }}">Сводка</a>
+    <a href="/transactions" class="{{ 'on' if active == 'transactions' }}">Операции</a>
+    <a href="/clients" class="{{ 'on' if active == 'clients' }}">Клиенты и лимиты</a>
+    <a href="/rules" class="{{ 'on' if active == 'rules' }}">Правила</a>
+    <a href="/check" class="{{ 'on' if active == 'check' }}">Проверить операцию</a>
+    <a href="/rejected" class="{{ 'on' if active == 'rejected' }}">Ошибки данных</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>
