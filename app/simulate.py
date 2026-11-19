@@ -1,0 +1,60 @@
+"""Генератор операций для проверки сервиса. С одним и тем же seed выдаёт одни и те же операции.
+
+Примерно каждая восьмая запись специально испорчена (пустая сумма, отрицательная сумма, три знака
+после запятой, время из будущего, неизвестный клиент), а среди корректных есть повторы, серии
+частых операций, крупные ночные суммы, запрещённые MCC и иностранная валюта - чтобы сработало
+каждое правило и каждая ветка проверки.
+"""
+import random
+from datetime import datetime, timedelta, timezone
+
+MERCHANTS = [("Пятёрочка", "5411"), ("Яндекс Такси", "4121"), ("ВкусВилл", "5411"), ("Ozon", "5399"),
+             ("АЗС Лукойл", "5541"), ("Аптека Ригла", "5912"), ("М.Видео", "5732"), ("Кафе Хинкальная", "5812")]
+RISKY = [("Лига Ставок", "7995"), ("Обменник Крипто", "6051")]
+BROKEN = ["empty_amount", "negative", "three_decimals", "future", "unknown_client", "bad_currency_code"]
+
+
+def generate(count, clients, seed=42, now=None):
+    rng = random.Random(seed)
+    now = now or datetime.now(timezone.utc).replace(microsecond=0)
+    start = now - timedelta(hours=20)
+    items = []
+    i = 0
+    while len(items) < count:
+        i += 1
+        client = rng.choice(clients)
+        merchant, mcc = rng.choice(MERCHANTS)
+        ts = start + timedelta(seconds=int(rng.random() * 19 * 3600))
+        amount = f"{rng.randint(100, 15000)}.{rng.randint(0, 99):02d}"
+        tx = {"external_id": f"SIM-{seed}-{i:05d}", "client_code": client, "amount": amount, "currency": "RUB",
+              "merchant": merchant, "mcc": mcc, "country": "RU", "ts": ts.isoformat()}
+        roll = rng.random()
+        if roll < 0.12:
+            kind = rng.choice(BROKEN)
+            if kind == "empty_amount":
+                tx["amount"] = ""
+            elif kind == "negative":
+                tx["amount"] = "-500.00"
+            elif kind == "three_decimals":
+                tx["amount"] = "100.005"
+            elif kind == "future":
+                tx["ts"] = (now + timedelta(hours=2)).isoformat()
+            elif kind == "unknown_client":
+                tx["client_code"] = "CL-999"
+            else:
+                tx["currency"] = "RUBL"
+        elif roll < 0.20:
+            tx["merchant"], tx["mcc"] = rng.choice(RISKY)
+        elif roll < 0.26:
+            tx["currency"] = rng.choice(["USD", "EUR"])
+        elif roll < 0.32:
+            tx["amount"] = f"{rng.randint(30000, 60000)}.00"
+            night = (now - timedelta(days=1)).replace(hour=rng.randint(22, 23), minute=rng.randint(0, 59))
+            tx["ts"] = night.isoformat()                # 00:00-01:59 по Калининграду (UTC+2)
+        elif roll < 0.40 and items:
+            prev = dict(rng.choice([x for x in items if x.get("ts")]))
+            prev["external_id"] = tx["external_id"]
+            prev["ts"] = (datetime.fromisoformat(prev["ts"]) + timedelta(seconds=rng.randint(5, 50))).isoformat()
+            tx = prev                                   # повтор или частая операция
+        items.append(tx)
+    return sorted(items, key=lambda x: x["ts"] or "")
