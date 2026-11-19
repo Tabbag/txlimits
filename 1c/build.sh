@@ -12,10 +12,10 @@ EXCHANGE="$(cd ../exchange && pwd)"
 
 mkdir -p "$BUILD"
 if [ ! -f "$BASE/1Cv8.1CD" ]; then
-  "$V8" CREATEINFOBASE "File=$BASE" /Out "$BUILD/create.log"
+  "$V8" CREATEINFOBASE "File=\"$BASE\"" /Out "$BUILD/create.log"
 fi
 # пустая конфигурация этой версии платформы - основа для выгрузки
-"$V8" DESIGNER /F "$BASE" /DumpConfigToFiles "$BUILD/empty" /Out "$BUILD/dump.log" /DisableStartupDialogs || true
+[ -f "$BUILD/empty/Configuration.xml" ] || "$V8" DESIGNER /F "$BASE" /DumpConfigToFiles "$BUILD/empty" /Out "$BUILD/dump.log" /DisableStartupDialogs || true
 [ -f "$BUILD/empty/Configuration.xml" ] || { cat "$BUILD/dump.log"; exit 1; }
 python3 -I make_config.py "$BUILD/cfg" "$BUILD/empty"
 "$V8" DESIGNER /F "$BASE" /LoadConfigFromFiles "$BUILD/cfg" /UpdateDBCfg /Out "$BUILD/load.log" /DisableStartupDialogs
