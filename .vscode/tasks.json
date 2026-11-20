@@ -1,0 +1,88 @@
+{
+  "version": "2.0.0",
+  "options": {
+    "envFile": "${workspaceFolder}/.env"
+  },
+  "tasks": [
+    {
+      "label": "Запустить всё",
+      "type": "shell",
+      "command": "docker compose up --build -d",
+      "problemMatcher": []
+    },
+    {
+      "label": "Остановить всё",
+      "type": "shell",
+      "command": "docker compose down",
+      "problemMatcher": []
+    },
+    {
+      "label": "Пересоздать базу с нуля",
+      "type": "shell",
+      "command": "docker compose down -v && docker compose up --build -d",
+      "problemMatcher": []
+    },
+    {
+      "label": "Тесты (все, с базой)",
+      "type": "shell",
+      "command": "docker compose --profile test run --rm --build test",
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Тесты (без базы)",
+      "type": "shell",
+      "command": ".venv/bin/python -m pytest -q",
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Линтер",
+      "type": "shell",
+      "command": ".venv/bin/flake8 app tests",
+      "problemMatcher": []
+    },
+    {
+      "label": "Сгенерировать операции",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps app python -m app.main simulate --count 300 --seed 42",
+      "problemMatcher": []
+    },
+    {
+      "label": "Загрузить клиентов из 1С",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps app python -m app.main import1c",
+      "problemMatcher": []
+    },
+    {
+      "label": "Выгрузить сводку для 1С",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps app python -m app.main export1c",
+      "problemMatcher": []
+    },
+    {
+      "label": "Отчёт в консоль",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps app python -m app.main report",
+      "problemMatcher": []
+    },
+    {
+      "label": "Запросы для отчёта (db/queries.sql)",
+      "type": "shell",
+      "command": "docker compose exec -T db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$DB_PASSWORD\" -C -d limits -W -i /dev/stdin < db/queries.sql",
+      "problemMatcher": []
+    },
+    {
+      "label": "Резервная копия БД",
+      "type": "shell",
+      "command": "docker compose exec -T db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$DB_PASSWORD\" -C -i /dev/stdin < db/backup.sql",
+      "problemMatcher": []
+    },
+    {
+      "label": "Собрать базу 1С",
+      "type": "shell",
+      "command": "sh 1c/build.sh",
+      "problemMatcher": []
+    }
+  ]
+}
