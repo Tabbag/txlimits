@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: flake8 app tests
+
+  unit-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Тесты без базы (интеграционные пропускаются)
+        run: pytest -q --junitxml=report-unit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-unit
+          path: report-unit.xml
+
+  integration-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: CiPassword_2026
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P CiPassword_2026 -C -Q 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      DB_HOST: localhost
+      DB_PORT: "1433"
+      DB_USER: sa
+      DB_PASSWORD: CiPassword_2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Все тесты на SQL Server
+        run: pytest -q --junitxml=report-integration.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-integration
+          path: report-integration.xml
+
+  docker-build:
+    needs: [unit-tests, integration-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t txlimits:ci .
