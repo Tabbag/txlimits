@@ -47,7 +47,7 @@ def process(raw, repo, tz=ZoneInfo("Europe/Kaliningrad"), now=None, source="api"
         )
         decision = rules.evaluate(tx, ctx, repo.rules())
         txn_id = repo.save_txn(tx, decision)
-    log.info("операция %s клиента %s на %s: %s", tx.external_id, tx.client_code, tx.amount, decision.status)
+    log.debug("операция %s клиента %s на %s: %s", tx.external_id, tx.client_code, tx.amount, decision.status)
     return Result(decision=decision, txn_id=txn_id)
 
 
