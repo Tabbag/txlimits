@@ -25,7 +25,7 @@ def generate(count, clients, seed=42, now=None):
         client = rng.choice(clients)
         merchant, mcc = rng.choice(MERCHANTS)
         ts = start + timedelta(seconds=int(rng.random() * 19 * 3600))
-        amount = f"{rng.randint(100, 15000)}.{rng.randint(0, 99):02d}"
+        amount = f"{rng.randint(100, 4000)}.{rng.randint(0, 99):02d}"
         tx = {"external_id": f"SIM-{seed}-{i:05d}", "client_code": client, "amount": amount, "currency": "RUB",
               "merchant": merchant, "mcc": mcc, "country": "RU", "ts": ts.isoformat()}
         roll = rng.random()
@@ -51,10 +51,17 @@ def generate(count, clients, seed=42, now=None):
             tx["amount"] = f"{rng.randint(30000, 60000)}.00"
             night = (now - timedelta(days=1)).replace(hour=rng.randint(22, 23), minute=rng.randint(0, 59))
             tx["ts"] = night.isoformat()                # 00:00-01:59 по Калининграду (UTC+2)
-        elif roll < 0.40 and items:
+        elif roll < 0.35:
+            tx["country"] = rng.choice(["IR", "KP"])
+        elif roll < 0.40:                               # серия: 4 операции подряд с интервалом 10 с
+            for k in range(3):
+                items.append(dict(tx, external_id=f"{tx['external_id']}-{k}", merchant=f"{merchant} #{k + 1}",
+                                  ts=(ts + timedelta(seconds=10 * k)).isoformat()))
+            tx["ts"] = (ts + timedelta(seconds=30)).isoformat()
+        elif roll < 0.46 and items:
             prev = dict(rng.choice([x for x in items if x.get("ts")]))
             prev["external_id"] = tx["external_id"]
             prev["ts"] = (datetime.fromisoformat(prev["ts"]) + timedelta(seconds=rng.randint(5, 50))).isoformat()
             tx = prev                                   # повтор или частая операция
         items.append(tx)
-    return sorted(items, key=lambda x: x["ts"] or "")
+    return sorted(items[:count], key=lambda x: x["ts"] or "")
