@@ -53,3 +53,4 @@ button.ghost { background: #fff; color: var(--brand); }
 .err { color: var(--bad); }
 code { font: 12px Menlo, monospace; background: #eef2f6; padding: 1px 5px; border-radius: 4px; }
 .off td { color: #9aa5b1; }
+td code { white-space: nowrap; }
