@@ -10,7 +10,7 @@ def client_for(repo):
 
 
 def test_health(repo):
-    assert client_for(repo).get("/api/health").json() == {"status": "ok"}
+    assert client_for(repo).get("/api/health").json() == {"status": "ok", "version": "1.1.0"}
 
 
 def test_approved(repo):

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import reports, rules, service
+from . import __version__, reports, rules, service
 
 HERE = Path(__file__).resolve().parent
 STATUS_RU = {"APPROVED": "Одобрена", "DECLINED": "Отклонена", "REVIEW": "На проверке"}
@@ -50,7 +50,7 @@ def money(x):
 def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
     tz = ZoneInfo(tz_name)
     clock = now or (lambda: datetime.now(timezone.utc))
-    app = FastAPI(title="Контроль лимитов по операциям", version="1.0.0")
+    app = FastAPI(title="Контроль лимитов по операциям", version=__version__)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters["money"] = money
@@ -76,7 +76,7 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "version": __version__}
 
     @app.post("/api/transactions", status_code=201)
     def create_transaction(body: TransactionIn):
