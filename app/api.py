@@ -70,6 +70,10 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
 
     # ---------- API ----------
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return RedirectResponse("/static/favicon.svg")
+
     @app.get("/api/health")
     def health():
         return {"status": "ok"}
