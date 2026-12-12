@@ -92,9 +92,9 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
         with repo() as r, r.locked(code.upper()) as client:
             if client is None:
                 raise HTTPException(status_code=404, detail="клиент не найден")
-            day_start, day_end, month_start = rules.day_bounds(now, tz)
+            day_start, day_end, _ = rules.day_bounds(now, tz)
             spent_day = r.spent(client.code, day_start, day_end)
-            spent_month = r.spent(client.code, month_start, day_end)
+            spent_month = r.spent(client.code, *rules.month_bounds(now, tz))
         return {"client": client.code, "name": client.name, "blocked": client.blocked,
                 "per_tx_limit": str(client.per_tx_limit),
                 "daily_limit": str(client.daily_limit), "spent_today": str(spent_day),

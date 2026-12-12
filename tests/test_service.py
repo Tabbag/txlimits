@@ -7,7 +7,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app import service
-from app.domain import APPROVED, DECLINED
+from app.domain import APPROVED, DECLINED, Client
 from app.repository import InMemoryRepository
 from tests.conftest import CLIENT, NOW, RULES, SMALL, TZ, raw_tx
 
@@ -131,3 +131,43 @@ def test_import_clients_adds_updates_and_rejects(repo):
 
 def test_time_now_is_utc_aware():
     assert NOW.tzinfo is timezone.utc
+
+
+# ---------- месячный лимит и операции задним числом ----------
+
+MONTHLY = Client("CL-007", "ООО «Месяц»", Decimal("50000.00"), Decimal("1000000.00"), Decimal("100000.00"))
+
+
+def test_backdated_operation_sees_later_spending_in_month():
+    """Операция задним числом учитывает и более поздние операции месяца: лимит 100 000 не превышается."""
+    repo = InMemoryRepository([MONTHLY], RULES)
+    for n, day in enumerate((20, 21)):
+        assert run(repo, raw_tx(n, client="CL-007", amount="50000.00",
+                                ts=datetime(2026, 11, day, 10, tzinfo=TZ))).decision.status == APPROVED
+    late = run(repo, raw_tx(9, client="CL-007", amount="50000.00", ts=datetime(2026, 11, 10, 10, tzinfo=TZ)))
+    assert late.decision.status == DECLINED
+    assert [h.rule_code for h in late.decision.hits] == ["R05"]
+    assert repo.spent("CL-007", datetime(2026, 11, 1, tzinfo=TZ), datetime(2026, 12, 1, tzinfo=TZ)) == Decimal(
+        "100000.00")
+
+
+def test_operation_of_previous_month_does_not_use_this_month():
+    repo = InMemoryRepository([MONTHLY], RULES)
+    run(repo, raw_tx(1, client="CL-007", amount="50000.00", ts=datetime(2026, 11, 20, 10, tzinfo=TZ)))
+    run(repo, raw_tx(2, client="CL-007", amount="50000.00", ts=datetime(2026, 11, 21, 10, tzinfo=TZ)))
+    older = run(repo, raw_tx(3, client="CL-007", amount="50000.00", ts=datetime(2026, 10, 31, 23, tzinfo=TZ)))
+    assert older.decision.status == APPROVED
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(st.tuples(st.integers(min_value=0, max_value=24 * 24 - 1),
+                          st.decimals(min_value=Decimal("1000"), max_value=Decimal("50000"), places=2)),
+                min_size=1, max_size=15))
+def test_property_month_limit_holds_for_any_order_of_time(ops):
+    """Операции приходят в любом порядке по времени - одобренное за месяц не больше месячного лимита."""
+    repo = InMemoryRepository([MONTHLY], [r for r in RULES if r.code not in ("R07", "R08")])
+    for i, (hour, amount) in enumerate(ops):
+        run(repo, raw_tx(i, client="CL-007", amount=str(amount),
+                         ts=datetime(2026, 11, 1, 1, tzinfo=TZ) + timedelta(hours=hour)))
+    approved = [tx.amount for _, tx, d in repo.txns if d.status == APPROVED]
+    assert sum(approved, Decimal("0")) <= MONTHLY.monthly_limit

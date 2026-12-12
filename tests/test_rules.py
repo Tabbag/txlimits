@@ -186,3 +186,10 @@ def test_day_bounds_next_local_day_starts_at_22_utc():
     ts = datetime(2026, 11, 25, 22, 0, 0, tzinfo=timezone.utc)      # 00:00 26.11 по Калининграду
     start, _, _ = rules.day_bounds(ts, TZ)
     assert start == datetime(2026, 11, 26, tzinfo=TZ)
+
+
+def test_month_bounds_cover_whole_month_and_cross_the_year():
+    assert rules.month_bounds(datetime(2026, 11, 25, 10, tzinfo=timezone.utc), TZ) == (
+        datetime(2026, 11, 1, tzinfo=TZ), datetime(2026, 12, 1, tzinfo=TZ))
+    assert rules.month_bounds(datetime(2026, 12, 31, 22, 30, tzinfo=timezone.utc), TZ) == (   # 01.01 00:30 местн.
+        datetime(2027, 1, 1, tzinfo=TZ), datetime(2027, 2, 1, tzinfo=TZ))

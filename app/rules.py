@@ -20,7 +20,7 @@ from .domain import ACTIONS, APPROVED, DECLINE, DECLINED, FLAG, REVIEW, Client, 
 class Context:
     client: Client
     spent_day: Decimal      # сумма одобренных операций за местные сутки операции
-    spent_month: Decimal    # то же за календарный месяц
+    spent_month: Decimal    # то же за весь календарный месяц операции, включая более поздние операции
     recent: tuple           # PastTx за последние сутки (для частоты и повторов)
     tz: ZoneInfo
 
@@ -158,3 +158,11 @@ def day_bounds(ts: datetime, tz: ZoneInfo):
     day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)
     month_start = day_start.replace(day=1)
     return day_start, day_start + timedelta(days=1), month_start
+
+
+def month_bounds(ts: datetime, tz: ZoneInfo):
+    """Начало и конец местного календарного месяца операции. Месячный расход считается за весь месяц, а не
+    только до времени операции: иначе операция задним числом не видит более поздних и лимит превышается."""
+    start = ts.astimezone(tz).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return start, end

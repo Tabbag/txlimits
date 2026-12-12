@@ -37,11 +37,12 @@ def process(raw, repo, tz=ZoneInfo("Europe/Kaliningrad"), now=None, source="api"
             reason = f"клиент {tx.client_code} не найден в справочнике"
             repo.save_rejected(source, json.dumps(raw, ensure_ascii=False, default=str), reason)
             return Result(errors=(reason,))
-        day_start, day_end, month_start = rules.day_bounds(tx.ts, tz)
+        day_start, day_end, _ = rules.day_bounds(tx.ts, tz)
+        month_start, month_end = rules.month_bounds(tx.ts, tz)
         ctx = rules.Context(
             client=client,
             spent_day=repo.spent(client.code, day_start, day_end),
-            spent_month=repo.spent(client.code, month_start, day_end),
+            spent_month=repo.spent(client.code, month_start, month_end),
             recent=tuple(repo.recent(client.code, tx.ts - timedelta(days=1), tx.ts)),
             tz=tz,
         )
