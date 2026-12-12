@@ -156,3 +156,22 @@ def test_web_pages_render(repo):
         assert c.get(path).status_code == 200, path
     page = c.post("/check", data=raw_tx(3, amount="60000.00")).text
     assert "Отклонена" in page and "R03" in page
+
+
+def test_web_rule_toggle_needs_admin_key(repo):
+    from fastapi.testclient import TestClient
+
+    from app.api import create_app
+
+    def enabled():
+        return {r.code: r.enabled for r in repo.rules()}["R06"]
+
+    c = TestClient(create_app(lambda: MssqlRepository(db.connect(SETTINGS)), now=lambda: NOW, admin_key="k-123"))
+    page = c.get("/rules")
+    assert page.status_code == 200 and 'name="admin_key"' in page.text
+    refused = c.post("/rules/R06/toggle", data={"admin_key": "wrong"}, follow_redirects=False)
+    assert refused.status_code == 401 and "Правило не изменено: нужен ключ администратора" in refused.text
+    assert enabled()
+    done = c.post("/rules/R06/toggle", data={"admin_key": "k-123"}, follow_redirects=False)
+    assert (done.status_code, done.headers["location"]) == (303, "/rules")
+    assert not enabled()

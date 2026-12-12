@@ -3,12 +3,18 @@
 {% block content %}
 <h1>Правила движка</h1>
 <p class="muted">Правила применяются по возрастанию приоритета. Любое DECLINE отклоняет операцию, REVIEW отправляет её на проверку. Выключенное правило не применяется.</p>
+<form method="post">
+<div class="keyrow"><label for="admin_key">Ключ администратора</label>
+  <input type="password" id="admin_key" name="admin_key" autocomplete="off" required>
+  <span class="muted">нужен, чтобы включить или выключить правило</span></div>
+{% if error %}<p class="err">Правило не изменено: {{ error }}.</p>{% endif %}
 <table>
   <tr><th class="num">Приоритет</th><th>Код</th><th>Правило</th><th>Вид</th><th>Параметры</th><th>Действие</th><th class="num">Сработало за 7 дней</th><th></th></tr>
   {% for r in items %}
   <tr class="{{ '' if r.enabled else 'off' }}"><td class="num">{{ r.priority }}</td><td><code>{{ r.code }}</code></td><td>{{ r.title }}</td><td><code>{{ r.kind }}</code></td>
     <td class="reason">{{ r.params|tojson }}</td><td><span class="badge {{ r.action }}">{{ r.action }}</span></td><td class="num">{{ hits.get(r.code, 0) }}</td>
-    <td><form method="post" action="/rules/{{ r.code }}/toggle"><button class="{{ 'ghost' if r.enabled }}">{{ 'Выключить' if r.enabled else 'Включить' }}</button></form></td></tr>
+    <td><button formaction="/rules/{{ r.code }}/toggle" class="{{ 'ghost' if r.enabled }}">{{ 'Выключить' if r.enabled else 'Включить' }}</button></td></tr>
   {% endfor %}
 </table>
+</form>
 {% endblock %}

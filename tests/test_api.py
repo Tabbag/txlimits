@@ -5,8 +5,12 @@ from app.api import create_app
 from tests.conftest import NOW, raw_tx
 
 
-def client_for(repo):
-    return TestClient(create_app(lambda: repo, now=lambda: NOW))
+ADMIN_KEY = "test-admin-key"
+ADMIN = {"X-Admin-Key": ADMIN_KEY}
+
+
+def client_for(repo, admin_key=ADMIN_KEY):
+    return TestClient(create_app(lambda: repo, now=lambda: NOW, admin_key=admin_key))
 
 
 def test_health(repo):
@@ -61,10 +65,28 @@ def test_limits_endpoint(repo):
 
 def test_switch_rule_off_changes_decision(repo):
     c = client_for(repo)
-    assert c.patch("/api/rules/R06", json={"enabled": False}).json() == {"code": "R06", "enabled": False}
+    r = c.patch("/api/rules/R06", json={"enabled": False}, headers=ADMIN)
+    assert r.json() == {"code": "R06", "enabled": False}
     r = c.post("/api/transactions", json=raw_tx(1, mcc="7995"))
     assert r.json()["status"] == "APPROVED"
-    assert c.patch("/api/rules/R99", json={"enabled": False}).status_code == 404
+    assert c.patch("/api/rules/R99", json={"enabled": False}, headers=ADMIN).status_code == 404
+
+
+def enabled(repo, code):
+    return {r.code: r.enabled for r in repo.rules()}[code]
+
+
+def test_switch_rule_without_key_is_refused(repo):
+    c = client_for(repo)
+    assert c.patch("/api/rules/R06", json={"enabled": False}).status_code == 401
+    r = c.patch("/api/rules/R06", json={"enabled": False}, headers={"X-Admin-Key": "wrong"})
+    assert (r.status_code, r.json()["detail"]) == (401, "нужен ключ администратора")
+    assert enabled(repo, "R06")
+
+
+def test_switch_rule_is_closed_when_key_is_not_configured(repo):
+    r = client_for(repo, admin_key="").patch("/api/rules/R06", json={"enabled": False}, headers={"X-Admin-Key": ""})
+    assert r.status_code == 503 and enabled(repo, "R06")
 
 
 def test_rules_are_listed_by_priority(repo):

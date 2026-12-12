@@ -51,6 +51,8 @@ button.ghost { background: #fff; color: var(--brand); }
 .result { margin-top: 18px; }
 .result h2 .badge { font-size: 14px; vertical-align: middle; margin-left: 8px; }
 .err { color: var(--bad); }
+.keyrow { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.keyrow label { margin: 0; font-size: 14px; }
 code { font: 12px Menlo, monospace; background: #eef2f6; padding: 1px 5px; border-radius: 4px; }
 .off td { color: #9aa5b1; }
 td code { white-space: nowrap; }
