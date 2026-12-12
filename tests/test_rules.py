@@ -92,6 +92,9 @@ def past(seconds_ago, amount="1000.00", merchant="Пятёрочка", status=AP
     ([past(30, amount="1000.01")], APPROVED),    # другая сумма
     ([past(30, merchant="ВкусВилл")], APPROVED),  # другой получатель
     ([past(30, status=DECLINED)], APPROVED),     # отклонённая не считается проведённой
+    ([past(-30)], DECLINED),                     # проведённая на 30 с позже (пришла раньше) - тоже повтор
+    ([past(-120)], DECLINED),
+    ([past(-121)], APPROVED),
 ])
 def test_duplicate(recent, status):
     d = rules.evaluate(tx(), ctx(recent=recent), RULES)
@@ -103,6 +106,11 @@ def test_duplicate(recent, status):
     ((10, 20), APPROVED),             # третья проходит
     ((10, 20, 60), APPROVED),         # ровно 60 с назад - уже вне окна
     ((10, 20, 59), DECLINED),
+    ((-10, -20, -30), DECLINED),      # три более поздние попытки пришли раньше - в окне уже 4
+    ((-10, 20, 30), DECLINED),        # и с одной, и с другой стороны
+    ((-60, 10, 20), APPROVED),        # ровно 60 с позже - вне окна
+    ((30, 25, -35, -40), APPROVED),   # 5 попыток за 70 с, но в любом окне 60 с - не больше 3
+    ((30, 25, -35, -29), DECLINED),   # окно [-30 с; +30 с) содержит 4 попытки
 ])
 def test_velocity(seconds, status):
     recent = [past(s, amount=f"{100 + s}.00", merchant=f"М{s}") for s in seconds]
@@ -186,3 +194,10 @@ def test_day_bounds_next_local_day_starts_at_22_utc():
     ts = datetime(2026, 11, 25, 22, 0, 0, tzinfo=timezone.utc)      # 00:00 26.11 по Калининграду
     start, _, _ = rules.day_bounds(ts, TZ)
     assert start == datetime(2026, 11, 26, tzinfo=TZ)
+
+
+def test_month_bounds_cover_whole_month_and_cross_the_year():
+    assert rules.month_bounds(datetime(2026, 11, 25, 10, tzinfo=timezone.utc), TZ) == (
+        datetime(2026, 11, 1, tzinfo=TZ), datetime(2026, 12, 1, tzinfo=TZ))
+    assert rules.month_bounds(datetime(2026, 12, 31, 22, 30, tzinfo=timezone.utc), TZ) == (   # 01.01 00:30 местн.
+        datetime(2027, 1, 1, tzinfo=TZ), datetime(2027, 2, 1, tzinfo=TZ))

@@ -20,8 +20,8 @@ from .domain import ACTIONS, APPROVED, DECLINE, DECLINED, FLAG, REVIEW, Client, 
 class Context:
     client: Client
     spent_day: Decimal      # сумма одобренных операций за местные сутки операции
-    spent_month: Decimal    # то же за календарный месяц
-    recent: tuple           # PastTx за последние сутки (для частоты и повторов)
+    spent_month: Decimal    # то же за весь календарный месяц операции, включая более поздние операции
+    recent: tuple           # PastTx за сутки до и сутки после времени операции (для частоты и повторов)
     tz: ZoneInfo
 
 
@@ -73,22 +73,27 @@ def mcc_blocklist(tx, ctx, p):
 
 
 def duplicate(tx, ctx, p):
-    """Та же сумма тому же получателю, уже одобренная за последние window_sec секунд."""
+    """Та же сумма тому же получателю, уже одобренная не дальше window_sec секунд от операции - раньше или
+    позже неё: операции могут приходить не в порядке времени."""
     window = timedelta(seconds=int(p.get("window_sec", 120)))
     for past in ctx.recent:
         if (past.status == APPROVED and past.amount == tx.amount and past.merchant == tx.merchant
-                and timedelta(0) <= tx.ts - past.ts <= window):
+                and abs(tx.ts - past.ts) <= window):
             return f"повтор: {money(tx.amount)} получателю «{tx.merchant}» уже проведено {past.ts:%H:%M:%S}"
     return None
 
 
 def velocity(tx, ctx, p):
-    """Не больше max_count попыток за window_sec секунд (считаются все попытки, включая отклонённые)."""
+    """Не больше max_count попыток в любом окне длиной window_sec секунд (считаются все попытки, включая
+    отклонённые). Проверяются все окна, в которые попадает операция, - и с более ранними, и с более поздними
+    попытками: иначе серию, присланную в обратном порядке времени, правило не видит."""
     window = timedelta(seconds=int(p.get("window_sec", 60)))
     max_count = int(p.get("max_count", 3))
-    count = sum(1 for past in ctx.recent if timedelta(0) <= tx.ts - past.ts < window)
-    if count >= max_count:
-        return f"слишком часто: {count + 1}-я операция за {window.seconds} с (не больше {max_count})"
+    times = sorted([past.ts for past in ctx.recent if abs(tx.ts - past.ts) < window] + [tx.ts])
+    count = max(sum(1 for t in times if start <= t < start + window)
+                for start in times if start <= tx.ts < start + window)
+    if count > max_count:
+        return f"слишком часто: {count} операций за {window.seconds} с (не больше {max_count})"
     return None
 
 
@@ -158,3 +163,11 @@ def day_bounds(ts: datetime, tz: ZoneInfo):
     day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)
     month_start = day_start.replace(day=1)
     return day_start, day_start + timedelta(days=1), month_start
+
+
+def month_bounds(ts: datetime, tz: ZoneInfo):
+    """Начало и конец местного календарного месяца операции. Месячный расход считается за весь месяц, а не
+    только до времени операции: иначе операция задним числом не видит более поздних и лимит превышается."""
+    start = ts.astimezone(tz).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return start, end

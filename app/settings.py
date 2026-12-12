@@ -14,6 +14,7 @@ class Settings:
     exchange_dir: str = "exchange"
     max_future_minutes: int = 5            # насколько метка времени может опережать часы сервиса
     max_age_days: int = 30                 # операции старше не принимаются
+    admin_key: str = ""                    # ключ администратора правил; пустой - изменение правил закрыто
 
     @classmethod
     def from_env(cls, env=None):
@@ -26,4 +27,5 @@ class Settings:
             db_password=env.get("DB_PASSWORD", cls.db_password),
             timezone=env.get("TZ_NAME", cls.timezone),
             exchange_dir=env.get("EXCHANGE_DIR", cls.exchange_dir),
+            admin_key=env.get("ADMIN_KEY", cls.admin_key),
         )

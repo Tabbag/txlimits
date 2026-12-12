@@ -27,6 +27,7 @@ services:
       DB_USER: sa
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: limits
+      ADMIN_KEY: ${ADMIN_KEY:-}  # ключ администратора правил; пустой - включать и выключать правила нельзя
     depends_on:
       db:
         condition: service_healthy

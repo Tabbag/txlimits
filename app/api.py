@@ -2,14 +2,19 @@
 
 Хранилище создаётся фабрикой repo_factory на каждый запрос (своё соединение с базой) - в тестах
 подставляется фабрика, которая возвращает InMemoryRepository.
+
+Изменение правил (PATCH /api/rules/{код} и кнопки на странице «Правила») - только с ключом
+администратора: заголовок X-Admin-Key в API, поле «Ключ администратора» в веб-панели. Ключ задаётся
+переменной окружения ADMIN_KEY и в репозиторий не попадает; если он не задан, изменение закрыто (503).
 """
+import secrets
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -47,7 +52,16 @@ def money(x):
     return f"{Decimal(x):,.2f}".replace(",", " ").replace(".", ",")
 
 
-def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
+def key_error(configured, given):
+    """Причина отказа в изменении правил или None, если ключ верный: (код HTTP, сообщение)."""
+    if not configured:
+        return 503, "изменение правил закрыто: на сервере не задан ключ администратора (ADMIN_KEY)"
+    if not secrets.compare_digest((given or "").encode(), configured.encode()):
+        return 401, "нужен ключ администратора"
+    return None
+
+
+def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None, admin_key=""):
     tz = ZoneInfo(tz_name)
     clock = now or (lambda: datetime.now(timezone.utc))
     app = FastAPI(title="Контроль лимитов по операциям", version=__version__)
@@ -83,7 +97,7 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
         with repo() as r:
             result = service.process(body.model_dump(), r, tz=tz, now=clock())
         if result.errors:
-            raise HTTPException(status_code=422, detail=list(result.errors))
+            raise HTTPException(status_code=409 if result.conflict else 422, detail=list(result.errors))
         return JSONResponse(decision_json(result), status_code=200 if result.duplicate_request else 201)
 
     @app.get("/api/clients/{code}/limits")
@@ -92,9 +106,9 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
         with repo() as r, r.locked(code.upper()) as client:
             if client is None:
                 raise HTTPException(status_code=404, detail="клиент не найден")
-            day_start, day_end, month_start = rules.day_bounds(now, tz)
+            day_start, day_end, _ = rules.day_bounds(now, tz)
             spent_day = r.spent(client.code, day_start, day_end)
-            spent_month = r.spent(client.code, month_start, day_end)
+            spent_month = r.spent(client.code, *rules.month_bounds(now, tz))
         return {"client": client.code, "name": client.name, "blocked": client.blocked,
                 "per_tx_limit": str(client.per_tx_limit),
                 "daily_limit": str(client.daily_limit), "spent_today": str(spent_day),
@@ -109,7 +123,10 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
                     for x in sorted(r.rules(), key=lambda x: (x.priority, x.code))]
 
     @app.patch("/api/rules/{code}")
-    def switch_rule(code: str, body: RuleSwitch):
+    def switch_rule(code: str, body: RuleSwitch, x_admin_key: str | None = Header(None)):
+        error = key_error(admin_key, x_admin_key)
+        if error:
+            raise HTTPException(status_code=error[0], detail=error[1])
         with repo() as r:
             if not r.set_rule_enabled(code, body.enabled):
                 raise HTTPException(status_code=404, detail="правило не найдено")
@@ -144,15 +161,23 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
             rows = reports.clients_day(r, clock().astimezone(tz).date())
         return page(request, "clients.html", rows=rows)
 
-    @app.get("/rules")
-    def rules_page(request: Request):
+    def rules_view(request, error=None, status_code=200):
         with repo() as r:
             items = sorted(r.rules(), key=lambda x: (x.priority, x.code))
             reasons = {x["code"]: x["hits"] for x in reports.decline_reasons(r, clock() - timedelta(days=7))}
-        return page(request, "rules.html", items=items, hits=reasons)
+        response = page(request, "rules.html", items=items, hits=reasons, error=error)
+        response.status_code = status_code
+        return response
+
+    @app.get("/rules")
+    def rules_page(request: Request):
+        return rules_view(request)
 
     @app.post("/rules/{code}/toggle")
-    def toggle_rule(code: str):
+    def toggle_rule(request: Request, code: str, admin_key_field: str = Form("", alias="admin_key")):
+        error = key_error(admin_key, admin_key_field)
+        if error:
+            return rules_view(request, error=error[1], status_code=error[0])
         with repo() as r:
             current = {x.code: x.enabled for x in r.rules()}
             if code not in current:

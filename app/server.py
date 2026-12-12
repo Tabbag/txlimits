@@ -8,4 +8,5 @@ from .repository import MssqlRepository
 from .settings import Settings
 
 settings = Settings.from_env()
-app = create_app(lambda: MssqlRepository(connect(settings, retries=3)), tz_name=settings.timezone)
+app = create_app(lambda: MssqlRepository(connect(settings, retries=3)), tz_name=settings.timezone,
+                 admin_key=settings.admin_key)
