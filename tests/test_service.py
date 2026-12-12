@@ -71,6 +71,22 @@ def test_velocity_series(repo):
     assert results == [APPROVED, APPROVED, APPROVED, DECLINED, DECLINED]
 
 
+def test_velocity_series_sent_in_reverse_time_order(repo):
+    """Серия из 6 попыток за 30 с, присланная от поздней к ранней: одобрены только первые 3."""
+    results = [run(repo, raw_tx(i, amount=f"{100 + i}.00", merchant=f"М{i}", ts=NOW - timedelta(seconds=5 * i)))
+               .decision.status for i in range(6)]
+    assert results.count(APPROVED) == 3
+    assert results == [APPROVED, APPROVED, APPROVED, DECLINED, DECLINED, DECLINED]
+
+
+def test_duplicate_sent_before_earlier_copy(repo):
+    """Сначала пришла более поздняя операция, затем та же сумма тому же получателю на 30 с раньше."""
+    a = run(repo, raw_tx(1, amount="2500.00"))
+    b = run(repo, raw_tx(2, amount="2500.00", ts=NOW - timedelta(seconds=30)))
+    assert a.decision.status == APPROVED
+    assert [h.rule_code for h in b.decision.hits] == ["R07"]
+
+
 def test_duplicate_after_approval(repo):
     a = run(repo, raw_tx(1, amount="2500.00"))
     b = run(repo, raw_tx(2, amount="2500.00", ts=NOW + timedelta(seconds=30)), now=NOW + timedelta(minutes=1))

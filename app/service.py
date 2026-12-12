@@ -43,7 +43,7 @@ def process(raw, repo, tz=ZoneInfo("Europe/Kaliningrad"), now=None, source="api"
             client=client,
             spent_day=repo.spent(client.code, day_start, day_end),
             spent_month=repo.spent(client.code, month_start, month_end),
-            recent=tuple(repo.recent(client.code, tx.ts - timedelta(days=1), tx.ts)),
+            recent=tuple(repo.recent(client.code, tx.ts - timedelta(days=1), tx.ts + timedelta(days=1))),
             tz=tz,
         )
         decision = rules.evaluate(tx, ctx, repo.rules())
