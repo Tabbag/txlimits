@@ -41,6 +41,15 @@ def test_repeated_request_is_200_with_same_id(repo):
     assert again.json()["transaction_id"] == first.json()["transaction_id"] and again.json()["repeated_request"]
 
 
+def test_same_id_with_other_data_is_409(repo):
+    c = client_for(repo)
+    c.post("/api/transactions", json=raw_tx(6, amount="100.00"))
+    r = c.post("/api/transactions", json=raw_tx(6, amount="900.00"))
+    assert r.status_code == 409
+    assert r.json()["detail"] == ["операция T-00006 уже принята с другими данными (сумма: принято 100.00, "
+                                  "пришло 900.00)"]
+
+
 def test_limits_endpoint(repo):
     c = client_for(repo)
     c.post("/api/transactions", json=raw_tx(1, client="CL-002", amount="15000.00"))

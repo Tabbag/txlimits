@@ -83,7 +83,7 @@ def create_app(repo_factory, tz_name="Europe/Kaliningrad", now=None):
         with repo() as r:
             result = service.process(body.model_dump(), r, tz=tz, now=clock())
         if result.errors:
-            raise HTTPException(status_code=422, detail=list(result.errors))
+            raise HTTPException(status_code=409 if result.conflict else 422, detail=list(result.errors))
         return JSONResponse(decision_json(result), status_code=200 if result.duplicate_request else 201)
 
     @app.get("/api/clients/{code}/limits")

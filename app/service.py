@@ -18,11 +18,26 @@ class Result:
     txn_id: int | None = None
     errors: tuple = ()
     duplicate_request: bool = False   # операция с таким идентификатором уже обработана
+    conflict: bool = False            # идентификатор уже занят операцией с другими данными
+
+
+FIELDS_RU = {"client_code": "клиент", "amount": "сумма", "currency": "валюта", "merchant": "получатель",
+             "mcc": "MCC", "country": "страна", "ts": "время"}
+
+
+def differences(stored, tx):
+    """Поля, которыми повторный запрос отличается от уже принятой операции. Время сравнивается с
+    точностью до секунды - так оно хранится в базе."""
+    diff = [name for name in FIELDS_RU if name != "ts" and getattr(stored, name) != getattr(tx, name)]
+    if abs((stored.ts - tx.ts).total_seconds()) >= 1:
+        diff.append("ts")
+    return [f"{FIELDS_RU[name]}: принято {getattr(stored, name)}, пришло {getattr(tx, name)}" for name in diff]
 
 
 def process(raw, repo, tz=ZoneInfo("Europe/Kaliningrad"), now=None, source="api"):
     """Проверка данных -> блокировка клиента -> движок правил -> запись. Повторный запрос с тем же
-    external_id не создаёт вторую операцию, а возвращает уже принятое решение."""
+    external_id не создаёт вторую операцию, а возвращает уже принятое решение; если данные запроса
+    отличаются от принятой операции - это ошибка (conflict), а не повтор."""
     now = now or datetime.now(timezone.utc)
     tx, errors = validate.check_transaction(raw, now=now)
     if errors:
@@ -32,7 +47,13 @@ def process(raw, repo, tz=ZoneInfo("Europe/Kaliningrad"), now=None, source="api"
     with repo.locked(tx.client_code) as client:
         existing = repo.find_txn(tx.external_id)
         if existing:
-            return Result(decision=existing[1], txn_id=existing[0], duplicate_request=True)
+            txn_id, decision, stored = existing
+            diff = differences(stored, tx)
+            if diff:
+                reason = f"операция {tx.external_id} уже принята с другими данными (" + "; ".join(diff) + ")"
+                repo.save_rejected(source, json.dumps(raw, ensure_ascii=False, default=str), reason)
+                return Result(errors=(reason,), txn_id=txn_id, conflict=True)
+            return Result(decision=decision, txn_id=txn_id, duplicate_request=True)
         if client is None:
             reason = f"клиент {tx.client_code} не найден в справочнике"
             repo.save_rejected(source, json.dumps(raw, ensure_ascii=False, default=str), reason)

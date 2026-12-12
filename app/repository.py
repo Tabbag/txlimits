@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Protocol
 
-from .domain import APPROVED, Client, Decision, Hit, PastTx, Rule
+from .domain import APPROVED, Client, Decision, Hit, PastTx, Rule, Transaction
 
 
 def to_utc_naive(ts: datetime) -> datetime:
@@ -26,7 +26,8 @@ def from_utc_naive(ts: datetime) -> datetime:
 class Repository(Protocol):
     def rules(self) -> list: ...
 
-    def find_txn(self, external_id: str): ...
+    def find_txn(self, external_id: str):
+        """(id, решение, принятая операция) или None."""
 
     def locked(self, client_code: str): ...
 
@@ -58,7 +59,7 @@ class InMemoryRepository:
     def find_txn(self, external_id):
         for txn_id, tx, decision in self.txns:
             if tx.external_id == external_id:
-                return txn_id, decision
+                return txn_id, decision, tx
         return None
 
     @contextmanager
@@ -118,13 +119,18 @@ class MssqlRepository:
 
     def find_txn(self, external_id):
         cur = self._cur()
-        cur.execute("SELECT id, status FROM dbo.txn WHERE external_id = %s", (external_id,))
+        cur.execute(
+            "SELECT t.id, t.status, c.code, t.amount, t.currency, t.merchant, t.mcc, t.country, t.ts_utc "
+            "FROM dbo.txn t JOIN dbo.client c ON c.id = t.client_id WHERE t.external_id = %s", (external_id,))
         row = cur.fetchone()
         if not row:
             return None
+        txn_id, status, code, amount, currency, merchant, mcc, country, ts = row
+        stored = Transaction(external_id, code, Decimal(amount), currency.strip(), merchant, mcc.strip(),
+                             country.strip(), from_utc_naive(ts))
         cur.execute("SELECT rule_code, action, message FROM dbo.txn_reason WHERE txn_id = %s ORDER BY rule_code",
-                    (row[0],))
-        return row[0], Decision(row[1], tuple(Hit(*r) for r in cur.fetchall()))
+                    (txn_id,))
+        return txn_id, Decision(status, tuple(Hit(*r) for r in cur.fetchall())), stored
 
     @contextmanager
     def locked(self, client_code):

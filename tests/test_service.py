@@ -52,6 +52,29 @@ def test_repeated_request_returns_same_decision(repo):
     assert len(repo.txns) == 1
 
 
+def test_same_id_with_other_amount_is_an_error(repo):
+    run(repo, raw_tx(1, amount="100.00"))
+    again = run(repo, raw_tx(1, amount="900.00"))
+    assert again.decision is None and again.conflict and not again.duplicate_request
+    assert again.errors == ("операция T-00001 уже принята с другими данными (сумма: принято 100.00, пришло 900.00)",)
+    assert len(repo.txns) == 1 and repo.rejected[-1][2] == again.errors[0]
+
+
+def test_same_id_with_other_client_and_merchant_is_an_error(repo):
+    run(repo, raw_tx(1))
+    again = run(repo, raw_tx(1, client="CL-002", merchant="ВкусВилл"))
+    assert again.conflict
+    assert "клиент: принято CL-001, пришло CL-002" in again.errors[0]
+    assert "получатель: принято Пятёрочка, пришло ВкусВилл" in again.errors[0]
+
+
+def test_same_moment_in_other_time_zone_is_still_a_repeat(repo):
+    """12:00 по Калининграду и 10:00 UTC - одно и то же время: это повтор, а не другие данные."""
+    run(repo, raw_tx(1, ts=NOW.astimezone(TZ)))
+    again = run(repo, raw_tx(1, ts=NOW))
+    assert again.duplicate_request and not again.errors
+
+
 def test_invalid_data_goes_to_rejected(repo):
     result = run(repo, raw_tx(1, amount="100.005"))
     assert result.errors == ("в сумме больше двух знаков после запятой",)

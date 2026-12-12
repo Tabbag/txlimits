@@ -62,6 +62,16 @@ def test_decision_and_reasons_are_stored(repo):
     assert repo.find_txn("T-00001")[1].status == "DECLINED"
 
 
+def test_same_id_with_other_data_is_rejected_by_stored_values(repo):
+    """Данные принятой операции читаются из базы (CHAR-поля, время UTC) и сравниваются с повтором."""
+    first = service.process(raw_tx(1, client="CL-002", amount="100.00"), repo, tz=TZ, now=NOW)
+    same = service.process(raw_tx(1, client="CL-002", amount="100.00", ts=NOW.astimezone(TZ)), repo, tz=TZ, now=NOW)
+    other = service.process(raw_tx(1, client="CL-002", amount="900.00"), repo, tz=TZ, now=NOW)
+    assert same.duplicate_request and same.txn_id == first.txn_id
+    assert other.conflict and "сумма: принято 100.00, пришло 900.00" in other.errors[0]
+    assert repo.query("SELECT COUNT(*) AS n FROM dbo.txn")[0]["n"] == 1
+
+
 def test_daily_limit_across_several_operations(repo):
     statuses = [service.process(raw_tx(i, client="CL-002", amount=a, merchant=f"М{i}",
                                        ts=NOW - timedelta(minutes=30 - 5 * i)), repo, tz=TZ, now=NOW).decision.status
