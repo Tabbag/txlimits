@@ -125,6 +125,60 @@ def test_parallel_requests_with_row_lock():
     assert total == Decimal("40000.00")
 
 
+def test_same_id_from_two_clients_at_once(repo):
+    """CL-001 и CL-002 одновременно присылают операцию с одним номером. Блокировки строк у клиентов разные,
+    поэтому оба запроса проверяют номер до того, как кто-то его записал (барьер). Записывает операцию
+    только один; второй получает нарушение уникального ключа uq_txn_external и отвечает отказом (conflict),
+    а не ошибкой сервера."""
+    barrier = threading.Barrier(2)
+    results = {}
+
+    class Racing(MssqlRepository):
+        checked = False
+
+        def find_txn(self, external_id):
+            found = super().find_txn(external_id)
+            if not self.checked:
+                self.checked = True
+                barrier.wait(timeout=30)
+            return found
+
+    def worker(code):
+        conn = db.connect(SETTINGS)
+        try:
+            results[code] = service.process(raw_tx(500, client=code, amount="700.00"), Racing(conn), tz=TZ, now=NOW)
+        finally:
+            conn.close()
+
+    threads = [threading.Thread(target=worker, args=(code,)) for code in ("CL-001", "CL-002")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    accepted = [r for r in results.values() if not r.errors]
+    refused = [r for r in results.values() if r.errors]
+    assert len(accepted) == 1 and len(refused) == 1
+    assert refused[0].conflict and refused[0].txn_id == accepted[0].txn_id
+    assert "операция T-00500 уже принята с другими данными (клиент: принято" in refused[0].errors[0]
+    assert repo.query("SELECT COUNT(*) AS n FROM dbo.txn WHERE external_id = 'T-00500'")[0]["n"] == 1
+    assert repo.query("SELECT reason FROM dbo.rejected_input")[0]["reason"] == refused[0].errors[0]
+
+
+def test_unique_key_error_number_is_recognised(repo):
+    """pymssql отдаёт номер ошибки SQL Server первым аргументом - на нём держится is_duplicate_key."""
+    import pymssql
+
+    from app.repository import is_duplicate_key
+
+    service.process(raw_tx(1), repo, tz=TZ, now=NOW)
+    with pytest.raises(pymssql.IntegrityError) as info:
+        repo.conn.cursor().execute(
+            "INSERT INTO dbo.txn (external_id, client_id, amount, currency, merchant, mcc, country, ts_utc, status) "
+            "SELECT 'T-00001', id, 1, 'RUB', 'x', '0000', 'RU', SYSUTCDATETIME(), 'APPROVED' FROM dbo.client "
+            "WHERE code = 'CL-002'")
+    assert info.value.args[0] == 2627 and is_duplicate_key(info.value)
+
+
 def test_import_from_1c_file_twice_gives_no_duplicates(repo):
     rows = exchange.read_clients(SAMPLE.read_text(encoding="utf-8-sig"))
     service.import_clients(rows, repo)

@@ -23,6 +23,18 @@ def from_utc_naive(ts: datetime) -> datetime:
     return ts.replace(tzinfo=timezone.utc)
 
 
+class DuplicateExternalId(Exception):
+    """Операция с таким external_id уже записана. Так бывает, когда два клиента одновременно присылают
+    операции с одним номером: блокировки у них разные, оба запроса не находят номер, а записать его
+    успевает только один - второму база отвечает нарушением уникального ключа."""
+
+
+def is_duplicate_key(exc):
+    """Нарушение уникальности в SQL Server: 2627 - ограничение UNIQUE, 2601 - уникальный индекс.
+    pymssql кладёт номер ошибки первым аргументом исключения."""
+    return bool(exc.args) and exc.args[0] in (2601, 2627)
+
+
 class Repository(Protocol):
     def rules(self) -> list: ...
 
@@ -35,7 +47,8 @@ class Repository(Protocol):
 
     def recent(self, client_code: str, start: datetime, end: datetime) -> list: ...
 
-    def save_txn(self, tx, decision) -> int: ...
+    def save_txn(self, tx, decision) -> int:
+        """id новой операции; DuplicateExternalId, если её номер уже записан."""
 
     def save_rejected(self, source: str, raw: str, reason: str) -> None: ...
 
@@ -82,6 +95,8 @@ class InMemoryRepository:
 
     def save_txn(self, tx, decision):
         with self._guard:
+            if any(t.external_id == tx.external_id for _, t, _ in self.txns):
+                raise DuplicateExternalId(tx.external_id)
             txn_id = len(self.txns) + 1
             self.txns.append((txn_id, tx, decision))
         return txn_id
@@ -169,12 +184,17 @@ class MssqlRepository:
 
     def save_txn(self, tx, decision):
         cur = self._cur()
-        cur.execute(
-            "INSERT INTO dbo.txn (external_id, client_id, amount, currency, merchant, mcc, country, ts_utc, status) "
-            "OUTPUT INSERTED.id "
-            "SELECT %s, id, %s, %s, %s, %s, %s, %s, %s FROM dbo.client WHERE code = %s",
-            (tx.external_id, tx.amount, tx.currency, tx.merchant, tx.mcc, tx.country, to_utc_naive(tx.ts),
-             decision.status, tx.client_code))
+        try:
+            cur.execute(
+                "INSERT INTO dbo.txn (external_id, client_id, amount, currency, merchant, mcc, country, ts_utc, "
+                "status) OUTPUT INSERTED.id "
+                "SELECT %s, id, %s, %s, %s, %s, %s, %s, %s FROM dbo.client WHERE code = %s",
+                (tx.external_id, tx.amount, tx.currency, tx.merchant, tx.mcc, tx.country, to_utc_naive(tx.ts),
+                 decision.status, tx.client_code))
+        except Exception as e:      # pymssql.IntegrityError; драйвер здесь не импортируется, см. connect_mssql
+            if is_duplicate_key(e):
+                raise DuplicateExternalId(tx.external_id) from e
+            raise
         txn_id = cur.fetchone()[0]
         for h in decision.hits:
             cur.execute("INSERT INTO dbo.txn_reason (txn_id, rule_code, action, message) VALUES (%s, %s, %s, %s)",

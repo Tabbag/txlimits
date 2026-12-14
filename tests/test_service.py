@@ -75,6 +75,62 @@ def test_same_moment_in_other_time_zone_is_still_a_repeat(repo):
     assert again.duplicate_request and not again.errors
 
 
+class LateRepository(InMemoryRepository):
+    """Гонка двух клиентов с одним номером: первая проверка номера ещё не видит операцию другого
+    клиента (тот запрос не успел записать её), а к моменту записи она уже есть."""
+
+    def __init__(self, first):
+        super().__init__([CLIENT, SMALL], RULES)
+        self.first_check = False
+        run(self, first)                  # операцию с этим номером уже записал другой запрос
+        self.first_check = True
+
+    def find_txn(self, external_id):
+        if self.first_check:
+            self.first_check = False
+            return None
+        return super().find_txn(external_id)
+
+
+def test_same_id_from_two_clients_at_once_is_a_conflict():
+    repo = LateRepository(raw_tx(1))
+    second = run(repo, raw_tx(1, client="CL-002", amount="500.00"))
+    assert second.conflict and second.decision is None and second.txn_id == 1
+    assert second.errors[0].startswith("операция T-00001 уже принята с другими данными (клиент: принято CL-001, "
+                                       "пришло CL-002")
+    assert len(repo.txns) == 1 and repo.rejected[-1][2] == second.errors[0]
+
+
+def test_same_id_and_same_data_at_once_is_a_repeat():
+    repo = LateRepository(raw_tx(1))
+    again = run(repo, raw_tx(1))
+    assert again.duplicate_request and again.txn_id == 1 and not again.errors
+
+
+def test_concurrent_requests_with_one_id_from_two_clients():
+    """Настоящая гонка в потоках: у клиентов разные блокировки, номер получает только одна операция."""
+    repo = InMemoryRepository([CLIENT, SMALL], RULES)
+    barrier = threading.Barrier(2)
+    find = repo.find_txn
+
+    def find_together(external_id):
+        found = find(external_id)
+        if not found:
+            barrier.wait(timeout=5)      # оба запроса проверили номер до того, как кто-то его записал
+        return found
+
+    repo.find_txn = find_together
+    results = []
+    threads = [threading.Thread(target=lambda c=c: results.append(run(repo, raw_tx(1, client=c))))
+               for c in ("CL-001", "CL-002")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(r.conflict for r in results) == [False, True]
+    assert len(repo.txns) == 1
+
+
 def test_invalid_data_goes_to_rejected(repo):
     result = run(repo, raw_tx(1, amount="100.005"))
     assert result.errors == ("в сумме больше двух знаков после запятой",)

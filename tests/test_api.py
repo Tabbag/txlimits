@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app import reports
 from app.api import create_app
 from tests.conftest import NOW, raw_tx
+from tests.test_service import LateRepository
 
 
 ADMIN_KEY = "test-admin-key"
@@ -55,6 +56,17 @@ def test_same_id_with_other_data_is_409(repo):
     assert r.status_code == 409
     assert r.json()["detail"] == ["операция T-00006 уже принята с другими данными (сумма: принято 100.00, "
                                   "пришло 900.00)"]
+
+
+def test_same_id_from_two_clients_at_once_is_409_not_500():
+    """Второй клиент проверил номер раньше, чем первый записал операцию; при записи номер уже занят.
+    Ответ - понятный отказ 409, а не ошибка сервера 500."""
+    repo = LateRepository(raw_tx(7))
+    r = TestClient(create_app(lambda: repo, now=lambda: NOW), raise_server_exceptions=False).post(
+        "/api/transactions", json=raw_tx(7, client="CL-002"))
+    assert r.status_code == 409
+    assert "операция T-00007 уже принята с другими данными (клиент: принято CL-001, пришло CL-002)" in \
+        r.json()["detail"][0]
 
 
 def test_limits_endpoint(repo):
