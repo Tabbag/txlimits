@@ -1,6 +1,9 @@
 """HTTP API на хранилище в памяти - без базы и без сети."""
+from html.parser import HTMLParser
+
 from fastapi.testclient import TestClient
 
+from app import reports
 from app.api import create_app
 from tests.conftest import NOW, raw_tx
 
@@ -92,3 +95,34 @@ def test_switch_rule_is_closed_when_key_is_not_configured(repo):
 def test_rules_are_listed_by_priority(repo):
     codes = [x["code"] for x in client_for(repo).get("/api/rules").json()]
     assert codes == [f"R{i:02d}" for i in range(1, 11)]
+
+
+class Buttons(HTMLParser):
+    """Кнопки внутри формы страницы в порядке следования."""
+
+    def __init__(self):
+        super().__init__()
+        self.in_form = False
+        self.buttons = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "form":
+            self.in_form = True
+        elif tag == "button" and self.in_form:
+            self.buttons.append(dict(attrs))
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.in_form = False
+
+
+def test_enter_in_key_field_does_not_toggle_a_rule(repo, monkeypatch):
+    """Enter в поле формы отправляет её первой кнопкой отправки (implicit submission). Первая кнопка формы
+    на странице «Правила» - скрытая и отключённая, поэтому Enter не выключает R01 и вообще ничего не меняет."""
+    monkeypatch.setattr(reports, "decline_reasons", lambda r, since: [])   # отчёт читает SQL, здесь базы нет
+    parser = Buttons()
+    parser.feed(client_for(repo).get("/rules").text)
+    first, *toggles = parser.buttons
+    assert first.get("type", "submit") == "submit"
+    assert "disabled" in first and "hidden" in first and "formaction" not in first
+    assert len(toggles) == 10 and all(b["formaction"].endswith("/toggle") for b in toggles)
