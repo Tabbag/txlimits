@@ -37,7 +37,8 @@ def cmd_simulate(settings, args):
         sys.exit("в справочнике нет клиентов: сначала init или import1c")
     tz = ZoneInfo(settings.timezone)
     stats = Counter()
-    for raw in simulate.generate(args.count, codes, seed=args.seed):
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    for raw in simulate.generate(args.count, codes, seed=args.seed, now=now):
         result = service.process(raw, repo, tz=tz, source="simulate")
         if result.errors:
             stats["ошибка данных"] += 1
@@ -45,7 +46,8 @@ def cmd_simulate(settings, args):
             stats["повторный запрос"] += 1
         else:
             stats[result.decision.status] += 1
-    log.info("сгенерировано %s операций (seed=%s)", args.count, args.seed)
+    log.info("сгенерировано %s операций (seed=%s, номера SIM-%s-%s-...)", args.count, args.seed, args.seed,
+             simulate.run_tag(now))
     for key in ("APPROVED", "DECLINED", "REVIEW", "ошибка данных", "повторный запрос"):
         if stats[key]:
             log.info("  %-16s %s", key, stats[key])

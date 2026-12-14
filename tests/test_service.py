@@ -6,7 +6,7 @@ from decimal import Decimal
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app import service
+from app import service, simulate
 from app.domain import APPROVED, DECLINED, Client
 from app.repository import InMemoryRepository
 from tests.conftest import CLIENT, NOW, RULES, SMALL, TZ, raw_tx
@@ -266,3 +266,17 @@ def test_property_month_limit_holds_for_any_order_of_time(ops):
                          ts=datetime(2026, 11, 1, 1, tzinfo=TZ) + timedelta(hours=hour)))
     approved = [tx.amount for _, tx, d in repo.txns if d.status == APPROVED]
     assert sum(approved, Decimal("0")) <= MONTHLY.monthly_limit
+
+
+def test_simulate_twice_with_one_seed_gives_no_conflicts(repo):
+    """Как два запуска python -m app.main simulate --seed 42 подряд: второй запуск не получает «номер уже
+    принят с другими данными», ошибок данных столько же, сколько в первом (только испорченные записи)."""
+    def simulate_run(now):
+        results = [service.process(raw, repo, tz=TZ, now=now)
+                   for raw in simulate.generate(200, ["CL-001", "CL-002"], seed=42, now=now)]
+        return sum(r.conflict for r in results), sum(bool(r.errors) for r in results)
+
+    first = simulate_run(NOW - timedelta(minutes=10))
+    second = simulate_run(NOW)
+    assert first[0] == second[0] == 0
+    assert first[1] == second[1] and 0 < second[1] < 200 // 4
