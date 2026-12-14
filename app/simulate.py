@@ -1,4 +1,10 @@
-"""Генератор операций для проверки сервиса. С одним и тем же seed выдаёт одни и те же операции.
+"""Генератор операций для проверки сервиса. С одним и тем же seed и тем же моментом запуска (now) выдаёт
+одни и те же операции.
+
+Номер операции: SIM-<seed>-<метка запуска>-<порядковый номер>. Метка - момент запуска с точностью до
+секунды. Время операций отсчитывается от момента запуска, поэтому без метки повторный запуск с тем же seed
+давал бы те же номера с другим временем, и сервис отклонял бы каждую операцию как «номер уже занят другими
+данными». С меткой каждый запуск даёт свои номера, а суммы, клиенты и получатели при том же seed те же.
 
 Примерно каждая восьмая запись специально испорчена (пустая сумма, отрицательная сумма, три знака
 после запятой, время из будущего, неизвестный клиент), а среди корректных есть повторы, серии
@@ -14,9 +20,14 @@ RISKY = [("Лига Ставок", "7995"), ("Обменник Крипто", "6
 BROKEN = ["empty_amount", "negative", "three_decimals", "future", "unknown_client", "bad_currency_code"]
 
 
+def run_tag(now):
+    return now.astimezone(timezone.utc).strftime("%Y%m%d%H%M%S")
+
+
 def generate(count, clients, seed=42, now=None):
     rng = random.Random(seed)
     now = now or datetime.now(timezone.utc).replace(microsecond=0)
+    prefix = f"SIM-{seed}-{run_tag(now)}"
     start = now - timedelta(hours=20)
     items = []
     i = 0
@@ -26,7 +37,7 @@ def generate(count, clients, seed=42, now=None):
         merchant, mcc = rng.choice(MERCHANTS)
         ts = start + timedelta(seconds=int(rng.random() * 19 * 3600))
         amount = f"{rng.randint(100, 4000)}.{rng.randint(0, 99):02d}"
-        tx = {"external_id": f"SIM-{seed}-{i:05d}", "client_code": client, "amount": amount, "currency": "RUB",
+        tx = {"external_id": f"{prefix}-{i:05d}", "client_code": client, "amount": amount, "currency": "RUB",
               "merchant": merchant, "mcc": mcc, "country": "RU", "ts": ts.isoformat()}
         roll = rng.random()
         if roll < 0.12:

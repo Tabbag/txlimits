@@ -1,4 +1,5 @@
 """Формат обмена с 1С и генератор данных."""
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -51,6 +52,26 @@ def test_generator_is_reproducible():
     a = simulate.generate(50, ["CL-001", "CL-002"], seed=7, now=NOW)
     b = simulate.generate(50, ["CL-001", "CL-002"], seed=7, now=NOW)
     assert a == b and len(a) == 50
+
+
+def test_two_runs_with_one_seed_give_different_ids():
+    """Повторный запуск simulate с тем же seed: номера новые, поэтому операции не конфликтуют с прошлым
+    запуском, а суммы, клиенты и получатели те же - seed по-прежнему воспроизводит данные."""
+    first = simulate.generate(50, ["CL-001", "CL-002"], seed=7, now=NOW)
+    second = simulate.generate(50, ["CL-001", "CL-002"], seed=7, now=NOW + timedelta(minutes=5))
+    assert not {x["external_id"] for x in first} & {x["external_id"] for x in second}
+    assert first[0]["external_id"].startswith("SIM-7-20261125100000-")
+    assert second[0]["external_id"].startswith("SIM-7-20261125100500-")
+
+    def same_part(items):
+        return sorted((x["client_code"], x["amount"], x["merchant"]) for x in items)
+
+    assert same_part(first) == same_part(second)
+
+
+def test_ids_are_unique_within_a_run():
+    items = simulate.generate(300, ["CL-001", "CL-002", "CL-003"], seed=42, now=NOW)
+    assert len({x["external_id"] for x in items}) == len(items)
 
 
 def test_generator_mixes_good_and_bad_data():

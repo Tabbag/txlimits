@@ -4,6 +4,9 @@
 <h1>Правила движка</h1>
 <p class="muted">Правила применяются по возрастанию приоритета. Любое DECLINE отклоняет операцию, REVIEW отправляет её на проверку. Выключенное правило не применяется.</p>
 <form method="post">
+{# Enter в поле ключа отправляет форму первой кнопкой отправки. Первой стоит скрытая отключённая
+   кнопка, поэтому Enter ничего не делает; правило меняется только нажатием на его кнопку. #}
+<button type="submit" disabled hidden aria-hidden="true" tabindex="-1" class="enter-guard"></button>
 <div class="keyrow"><label for="admin_key">Ключ администратора</label>
   <input type="password" id="admin_key" name="admin_key" autocomplete="off" required>
   <span class="muted">нужен, чтобы включить или выключить правило</span></div>
